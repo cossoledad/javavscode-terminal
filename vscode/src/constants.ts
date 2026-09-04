@@ -21,7 +21,7 @@ export namespace extConstants {
   export const NB_LANGUAGE_CLIENT_ID: string = 'Oracle Java SE';
   export const NB_LANGUAGE_CLIENT_NAME: string = "java";
   export const LANGUAGE_ID: string = "java";
-  export const ORACLE_VSCODE_EXTENSION_ID = 'oracle.oracle-java';
+  export const ORACLE_VSCODE_EXTENSION_ID = 'ganjinbo.oracle-java-terminal';
   export const COMMAND_PREFIX = 'jdk';
   export const NOTEBOOK_FILE_EXTENSION = 'ijnb';
 }

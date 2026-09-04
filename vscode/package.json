@@ -1,17 +1,17 @@
 {
-	"name": "oracle-java",
-	"displayName": "Java",
+	"name": "oracle-java-terminal",
+	"displayName": "Java(Ganjb)",
 	"description": "Java Platform Extension for Visual Studio Code",
 	"author": "Oracle",
 	"license": "Apache 2.0",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"preview": false,
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/oracle/javavscode"
+		"url": "https://github.com/cossoledad/javavscode-terminal.git"
 	},
-	"publisher": "Oracle",
-	"icon": "icons/logo.png",
+	"publisher": "ganjinbo",
+	"icon": "icons/jv.png",
 	"categories": [
 		"Programming Languages",
 		"Debuggers",

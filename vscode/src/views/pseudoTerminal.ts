@@ -96,11 +96,8 @@ export class LineBufferingPseudoterminal implements Pseudoterminal {
         return !this.terminal || this.terminal.exitStatus !== undefined;
     }
 
-    /**
-     * Creates the terminal if necessary and reveals it without taking
-     * keyboard focus.
-     */
-    public show(): void {
+
+    private ensureTerminal(): Terminal {
         if (this.needsNewTerminal()) {
             this.terminal = window.createTerminal({
                 name: this.name,
@@ -108,8 +105,19 @@ export class LineBufferingPseudoterminal implements Pseudoterminal {
             });
         }
 
-        this.terminal.show(true);
+        return this.terminal!;
     }
+
+    /**
+     * Creates the terminal if necessary and reveals it without taking
+     * keyboard focus.
+     */
+    public show(): void {
+        this.ensureTerminal().show(true);
+    }
+
+
+
 
     /**
      * Gets an existing instance or creates a new one by the terminal name.
@@ -126,7 +134,6 @@ export class LineBufferingPseudoterminal implements Pseudoterminal {
             const instance = new LineBufferingPseudoterminal(name);
             this.instances.set(name, instance);
 
-            // Reveal the terminal when it is first created.
             instance.show();
 
             return instance;
@@ -134,9 +141,6 @@ export class LineBufferingPseudoterminal implements Pseudoterminal {
 
         const instance = this.instances.get(name)!;
 
-        // If the user closed the terminal, recreate and reveal it.
-        // Otherwise simply return the existing instance without changing
-        // the currently active terminal.
         if (instance.needsNewTerminal()) {
             instance.show();
         }
