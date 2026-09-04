@@ -25,7 +25,7 @@ export class LineBufferingPseudoterminal implements Pseudoterminal {
     private closeEmitter = new EventEmitter<void>();
     onDidClose?: Event<void> = this.closeEmitter.event;
 
-    private buffer: string = ''; 
+    private buffer: string = '';
     private isOpen = false;
     private readonly name: string;
     private terminal: Terminal | undefined;
@@ -40,7 +40,6 @@ export class LineBufferingPseudoterminal implements Pseudoterminal {
 
     close(): void {
         this.isOpen = false;
-        this.closeEmitter.fire();
     }
 
     /**
@@ -86,22 +85,39 @@ export class LineBufferingPseudoterminal implements Pseudoterminal {
     }
 
     public clear(): void {
-        this.writeEmitter.fire('\x1b[2J\x1b[3J\x1b[H'); // Clear screen and move cursor to top-left
+        this.writeEmitter.fire('\x1b[2J\x1b[3J\x1b[H');
     }
 
+    /**
+     * Returns true when the VS Code terminal has not been created yet
+     * or the previous terminal has already been closed.
+     */
+    private needsNewTerminal(): boolean {
+        return !this.terminal || this.terminal.exitStatus !== undefined;
+    }
+
+    /**
+     * Creates the terminal if necessary and reveals it without taking
+     * keyboard focus.
+     */
     public show(): void {
-        if (!this.terminal) {
+        if (this.needsNewTerminal()) {
             this.terminal = window.createTerminal({
                 name: this.name,
                 pty: this,
             });
         }
+
         this.terminal.show(true);
     }
 
     /**
      * Gets an existing instance or creates a new one by the terminal name.
-     * The terminal is also created and managed internally.
+     *
+     * The terminal is revealed only when it is first created or when the
+     * previous terminal has been closed. Merely writing new output does not
+     * reveal an existing terminal.
+     *
      * @param name The name of the pseudoterminal.
      * @returns The instance of the pseudoterminal.
      */
@@ -109,9 +125,22 @@ export class LineBufferingPseudoterminal implements Pseudoterminal {
         if (!this.instances.has(name)) {
             const instance = new LineBufferingPseudoterminal(name);
             this.instances.set(name, instance);
+
+            // Reveal the terminal when it is first created.
+            instance.show();
+
+            return instance;
         }
+
         const instance = this.instances.get(name)!;
-        instance.show();
+
+        // If the user closed the terminal, recreate and reveal it.
+        // Otherwise simply return the existing instance without changing
+        // the currently active terminal.
+        if (instance.needsNewTerminal()) {
+            instance.show();
+        }
+
         return instance;
     }
 }
