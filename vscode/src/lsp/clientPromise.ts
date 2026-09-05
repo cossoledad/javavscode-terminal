@@ -13,13 +13,12 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 */
-import { commands, window } from "vscode";
+import { commands } from "vscode";
 import { LOGGER } from "../logger";
 import { NbProcessManager } from "./nbProcessManager";
 import { clientInit } from "./initializer";
 import { NbLanguageClient } from "./nbLanguageClient";
 import { globalState } from "../globalState";
-import { l10n } from "../localiser";
 import { trustProvider } from "../configurations/trustWorkspace";
 
 export class ClientPromise {
@@ -38,12 +37,14 @@ export class ClientPromise {
                 }
             ];
         });
-
+        // Commands may not yet be awaiting initialization when startup fails.
+        void this.client.catch(error => LOGGER.error(`Language client initialization failed: ${error}`));
         this.activationPending = true;
         commands.executeCommand('setContext', 'nbJdkReady', false);
     }
 
     public initializedSuccessfully = (client: NbLanguageClient) => {
+        this.activationPending = false;
         globalState.getClientPromise().setClient[0](client);
         commands.executeCommand('setContext', 'nbJdkReady', true);
     }
@@ -61,35 +62,40 @@ export class ClientPromise {
         return (await this.client).stop();
     }
 
-    public restartExtension = async (nbProcessManager: NbProcessManager | null, notifyKill: boolean) => {
-        if (nbProcessManager) {
-            try {
-                globalState.setDeactivated(true);
-                await this.stopClient();
-                await nbProcessManager.killProcess(notifyKill);
-                await trustProvider.checkTrust();
-                this.initialize();
-                clientInit();
-            } catch (error) {
-                LOGGER.error(`Error during activation: ${error}`);
-                const reloadNow: string = l10n.value("jdk.downloader.message.reload");
-                const dialogBoxMessage = l10n.value("jdk.configChangedFailed");
-                const selected = await window.showInformationMessage(dialogBoxMessage, reloadNow);
-                if (selected === reloadNow) {
-                    await commands.executeCommand('workbench.action.reloadWindow');
-                }
-            } finally {
-                this.activationPending = false;
-            }
-        }else{
-            LOGGER.error("Nbcode Process is null");
-            const reloadNow: string = l10n.value("jdk.downloader.message.reload");
-            const dialogBoxMessage = l10n.value("jdk.configChanged");
-            const selected = await window.showInformationMessage(dialogBoxMessage, reloadNow);
-            if (selected === reloadNow) {
-                await commands.executeCommand('workbench.action.reloadWindow');
-            }
-        }
+    public restartExtension = async (manager: NbProcessManager | null, notifyKill: boolean): Promise<void> => {
+        if (this.restarting) { return this.restarting; }
+        const currentManager = globalState.getNbProcessManager();
+        if (manager && currentManager && manager !== currentManager) { return; }
+        this.restarting = this.performRestart(manager, notifyKill);
+        try { await this.restarting; } finally { this.restarting = undefined; }
     }
 
+    private restarting?: Promise<void>;
+
+    private performRestart = async (manager: NbProcessManager | null, notifyKill: boolean): Promise<void> => {
+        await trustProvider.checkTrust();
+        globalState.setDeactivated(true);
+        this.activationPending = true;
+        await commands.executeCommand('setContext', 'nbJdkReady', false);
+        try {
+            // Initialization can be pending forever; process termination must remain independent.
+            const stop = this.stopClient().catch(error => LOGGER.warn(`Client shutdown: ${error}`));
+            await manager?.killProcess(notifyKill);
+            let timer: NodeJS.Timeout | undefined;
+            await Promise.race([stop, new Promise<void>(resolve => { timer = setTimeout(resolve, 2000); })]);
+            if (timer) { clearTimeout(timer); }
+            this.initialize();
+            clientInit();
+            let startupTimer: NodeJS.Timeout | undefined;
+            try {
+                await Promise.race([this.client, new Promise<never>((_, reject) => {
+                    startupTimer = setTimeout(() => reject(new Error('Language server startup exceeded 60 seconds; check Java logs')), 60000);
+                })]);
+            } finally { if (startupTimer) { clearTimeout(startupTimer); } }
+        } catch (error) {
+            this.activationPending = false;
+            LOGGER.error(`Language server restart failed: ${error}`);
+            throw error;
+        }
+    }
 }

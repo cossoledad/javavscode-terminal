@@ -58,7 +58,7 @@ try {
         console.log(`Running unit tests for following speicified modules: ${args.map(el => el)}`);
     }
     initMocks();
-    testRunner(args);
+    testRunner(args).catch(err => { console.error(err); process.exitCode = 1; });
 } catch (err: any) {
     console.error("Exception occurred while running tests");
     console.error(err?.message || "");

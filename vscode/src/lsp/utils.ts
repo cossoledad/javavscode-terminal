@@ -63,6 +63,11 @@ export const findNbcode = (extensionPath: string): string => {
 export const restartWithJDKLater = (time: number, notifyKill: boolean): void => {
     LOGGER.log(`Restart of ${extConstants.SERVER_NAME} requested in ${time / 1000} s.`);
     const nbProcessManager = globalState.getNbProcessManager();
+    const generation = globalState.getClientPromise().client;
 
-    setTimeout(() => globalState.getClientPromise().restartExtension(nbProcessManager, notifyKill), time);
+    setTimeout(() => {
+        if (generation !== globalState.getClientPromise().client || globalState.isDeactivated()) { return; }
+        void globalState.getClientPromise().restartExtension(nbProcessManager, notifyKill)
+            .catch(error => LOGGER.error(`Scheduled language server restart failed: ${error}`));
+    }, time);
 };

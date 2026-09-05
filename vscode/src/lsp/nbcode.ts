@@ -57,17 +57,15 @@ export const attachNbProcessListeners = (nbProcessManager: NbProcessManager): vo
         processOnDataHandler(nbProcessManager, chunk.toString(), false);
     });
     nbProcess?.on('close', (code: number) => {
+        if (globalState.isDeactivated() || globalState.getNbProcessManager() !== nbProcessManager) { return; }
         const status = processOnCloseHandler(nbProcessManager, code)
         if (status != null) {
-            throw status;
+            LOGGER.error(status);
         }
     });
 }
 
 const processOnDataHandler = (nbProcessManager: NbProcessManager, text: string, isOut: boolean) => {
-    if (nbProcessManager) {
-        globalState.getClientPromise().activationPending = false;
-    }
     if(!text.match(/with hash/)){
         LOGGER.logNoNL(text);
     }

@@ -18,7 +18,7 @@
 			],
 			"preLaunchTask": "${defaultBuildTask}",
 			"env": {
-				"nbcode_userdir": "global"
+				"nbcode_userdir": "local"
 			}
 		},{
 			"name": "Debug Telemetry",
@@ -33,7 +33,7 @@
 			],
 			"preLaunchTask": "${defaultBuildTask}",
 			"env": {
-				"nbcode_userdir": "global",
+				"nbcode_userdir": "local",
 				"oracle_oracleJava_enable_debugLogs": "true"
 			}
 		},

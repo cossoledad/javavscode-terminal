@@ -37,6 +37,7 @@ import { registerNotebookProviders } from './notebooks/register';
 import { Telemetry } from './telemetry/telemetry';
 import { trustProvider } from './configurations/trustWorkspace';
 import { LOGGER } from './logger';
+import { registerMonitor } from './monitor/monitor';
 
 export async function activate(context: ExtensionContext): Promise<VSNetBeansAPI> {
     const contextInfo = new ExtensionContextInfo(context);
@@ -57,6 +58,7 @@ export async function activate(context: ExtensionContext): Promise<VSNetBeansAPI
     registerConfigChangeListeners(context);
     clientInit();
     registerDebugger(context);
+    registerMonitor(context);
     subscribeCommands(context);
     registerFileProviders(context);
     registerNotebookProviders(context);
@@ -74,12 +76,13 @@ export async function activate(context: ExtensionContext): Promise<VSNetBeansAPI
 
 
 
-export function deactivate(): Thenable<void> {
+export async function deactivate(): Promise<void> {
     Telemetry.enqueueCloseEvent();
-    const process = globalState.getNbProcessManager()?.getProcess();
-    if (process != null) {
-        process?.kill();
-    }
-    return globalState.getClientPromise().stopClient();
+    globalState.setDeactivated(true);
+    const stop = globalState.getClientPromise().stopClient().catch(error => LOGGER.warn(String(error)));
+    await globalState.getNbProcessManager()?.killProcess(false);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+        await Promise.race([stop, new Promise<void>(resolve => { timer = setTimeout(resolve, 2000); })]);
+    } finally { if (timer) { clearTimeout(timer); } }
 }
-

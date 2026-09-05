@@ -4,10 +4,10 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
-			"type": "npm",
-			"script": "compile",
-			"problemMatcher": "$tsc-watch",
-			"isBackground": true,
+			"label": "Prepare Extension",
+			"type": "shell",
+			"command": "bash ./dev.sh prepare",
+			"problemMatcher": "$tsc",
 			"presentation": {
 				"reveal": "never"
 			},

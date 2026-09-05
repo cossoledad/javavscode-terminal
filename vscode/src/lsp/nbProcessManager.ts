@@ -13,7 +13,7 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 */
-import { spawn, ChildProcessByStdio, ChildProcess } from 'child_process';
+import { spawn, execFile, ChildProcessByStdio, ChildProcess } from 'child_process';
 import { Readable } from "stream";
 import { window } from "vscode";
 import { l10n } from "../localiser";
@@ -39,6 +39,7 @@ export class NbProcessManager {
             this.ideLaunchOptions,
             {
                 cwd: this.userdir,
+                detached: process.platform !== 'win32',
                 stdio: ["ignore", "pipe", "pipe"]
             });
         this.process = spawnProcess;
@@ -52,7 +53,10 @@ export class NbProcessManager {
             return Promise.resolve();
         }
         const processToKill = this.process;
-        this.process = null;
+        if (processToKill.exitCode !== null || processToKill.signalCode !== null) {
+            this.process = null;
+            return Promise.resolve();
+        }
         if (notifyKill) {
             window.setStatusBarMessage(
                 l10n.value("jdk.extension.command.statusBar.message.restartingServer",
@@ -61,15 +65,41 @@ export class NbProcessManager {
         }
 
         return new Promise<void>((resolve, reject) => {
-            processToKill.on('close', (code: number) => {
+            const signal = async (force: boolean): Promise<void> => {
+                if (!processToKill.pid) { return; }
+                if (process.platform === 'win32') {
+                    await new Promise<void>((done, failed) => execFile('taskkill.exe', ['/PID', String(processToKill.pid), '/T', ...(force ? ['/F'] : [])],
+                        { timeout: 2500 }, error => {
+                            if (error && processToKill.exitCode === null && processToKill.signalCode === null) { failed(error); }
+                            else { done(); }
+                        }));
+                } else {
+                    try { process.kill(-processToKill.pid, force ? 'SIGKILL' : 'SIGTERM'); }
+                    catch (error: any) { if (error.code !== 'ESRCH') { throw error; } }
+                }
+            };
+            // Keep the force timer even if the shell exits first: its JVM may ignore SIGTERM.
+            const forceTimer = setTimeout(() => {
+                signal(true).then(() => {
+                    if (processToKill.exitCode !== null || processToKill.signalCode !== null) { finish(); }
+                    else { processToKill.once('exit', finish); }
+                }).catch(fail);
+            }, 3000);
+            const deadline = setTimeout(() => {
+                cleanup();
+                reject(new Error('LSP process did not exit after SIGKILL'));
+            }, 6000);
+            const cleanup = () => { clearTimeout(forceTimer); clearTimeout(deadline); };
+            const fail = (error: unknown) => { cleanup(); reject(error); };
+            const finish = () => {
+                cleanup();
+                if (this.process === processToKill) { this.process = null; }
                 LOGGER.log(`LSP server closed: ${processToKill.pid}`);
                 resolve();
-            });
+            };
 
             LOGGER.log(`Killing LSP server ${processToKill.pid}`);
-            if (!processToKill.kill()) {
-                reject(new Error("Cannot kill process"));
-            }
+            void signal(false).catch(fail);
         });
     }
 

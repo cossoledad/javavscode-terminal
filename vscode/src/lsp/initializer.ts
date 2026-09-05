@@ -47,7 +47,7 @@ const establishConnection = () => new Promise<StreamInfo>((resolve, reject) => {
         connectToServer(nbProcess).then(server => resolve({
             reader: server,
             writer: server
-        })).catch(err => { throw err });
+        })).catch(reject);
     } catch (err) {
         reject(err);
         globalState.getNbProcessManager()?.disconnect();
@@ -86,6 +86,7 @@ const connectToServer = (nbProcess: ChildProcess): Promise<net.Socket> => {
         nbProcess.once("error", (err) => {
             reject(err);
         });
+        nbProcess.once('exit', () => reject(new Error('Language server exited before connection')));
     });
 }
 
@@ -106,11 +107,15 @@ const serverBuilder = (intialConfigs: userDefinedLaunchOptionsType) => {
 
 export const clientInit = () => {
     globalState.setDeactivated(false);
+    const promise = globalState.getClientPromise();
+    const callbacks = promise.setClient;
     getUserConfigLaunchOptionsDefaults().then((intialConfigs: userDefinedLaunchOptionsType) => {
+        if (callbacks !== promise.setClient || globalState.isDeactivated()) { return; }
         const connection: () => Promise<StreamInfo> = serverBuilder(intialConfigs);
         const client = NbLanguageClient.build(connection, LOGGER);
         LOGGER.log('Language Client: Starting');
         client.start().then(() => {        
+            if (callbacks !== promise.setClient || globalState.isDeactivated()) { void client.stop(); return; }
             registerListenersAfterClientInit();
             registerNotificationListeners(client);
             registerRequestListeners(client);
@@ -118,7 +123,7 @@ export const clientInit = () => {
             LOGGER.log('Language Client: Ready');
             globalState.getClientPromise().initializedSuccessfully(client);
 
-        }).catch(globalState.getClientPromise().setClient[1]);
-    });
+        }).catch(callbacks[1]);
+    }).catch(callbacks[1]);
    
 }

@@ -24,6 +24,7 @@ import * as fs from 'fs';
 import { globalState } from "../globalState";
 import { ConfigurationValueResolver } from "./configurationValueResolver/configurationValueResolver";
 import { appendPrefixToCommand, isObject } from "../utils";
+import { resolveMiseJdk } from "./miseJdk";
 
 const getConfiguration = (key: string = extConstants.COMMAND_PREFIX): WorkspaceConfiguration => {
     return workspace.getConfiguration(key);
@@ -80,15 +81,18 @@ export const inspectConfiguration = (config: string) => {
 }
 
 export const jdkHomeValueHandler = async (): Promise<string | null> => {
-    return getConfigurationValueWithVariablesSubstituted<string | null>(configKeys.jdkHome)
-        .then(resolvedValue => resolvedValue ||
-            process.env.JDK_HOME ||
-            process.env.JAVA_HOME ||
-            null);
+    const configured = await getConfigurationValueWithVariablesSubstituted<string | null>(configKeys.jdkHome);
+    if (configured) { return configured; }
+    const cwd = workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir();
+    const miseHome = workspace.isTrusted ? await resolveMiseJdk(cwd) : null;
+    if (miseHome) { LOGGER.log(`Using mise JDK from ${cwd}: ${miseHome}`); }
+    return miseHome || process.env.JDK_HOME || process.env.JAVA_HOME || null;
 }
 
 export const projectJdkHomeValueHandler = async (): Promise<string | null> => {
-    return getConfigurationValueWithVariablesSubstituted(configKeys.projectJdkHome, null);
+    const configured = await getConfigurationValueWithVariablesSubstituted<string | null>(configKeys.projectJdkHome, null);
+    if (configured || !workspace.isTrusted) { return configured; }
+    return resolveMiseJdk(workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir());
 }
 
 export const projectSearchRootsValueHandler = (): string => {

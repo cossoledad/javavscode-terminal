@@ -1,4 +1,6 @@
 .vscode/**
+dev.sh
+DEVELOPMENT.md
 .vscode-test/**
 out/test/**
 src/**

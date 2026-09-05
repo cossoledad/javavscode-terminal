@@ -4,7 +4,7 @@
 	"description": "Java Platform Extension for Visual Studio Code",
 	"author": "Oracle",
 	"license": "Apache 2.0",
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"preview": false,
 	"repository": {
 		"type": "git",
@@ -51,6 +51,15 @@
 		}
 	},
 	"contributes": {
+		"viewsContainers": {
+			"panel": [
+				{
+					"id": "jdk-monitor",
+					"title": "Java Monitor",
+					"icon": "icons/java-p.png"
+				}
+			]
+		},
 		"notebooks": [
 			{
 				"type": "ijnb-notebook",
@@ -110,6 +119,12 @@
 			}
 		],
 		"views": {
+			"jdk-monitor": [
+				{
+					"id": "jdk.runtimeMonitor",
+					"name": "Java Runtime"
+				}
+			],
 			"explorer": [
 				{
 					"id": "foundProjects",
@@ -560,6 +575,21 @@
 		],
 		"commands": [
 			{
+				"command": "jdk.monitor.restart",
+				"title": "Java: Restart Language Server",
+				"icon": "$(debug-restart)"
+			},
+			{
+				"command": "jdk.monitor.refresh",
+				"title": "Java: Refresh Runtime Monitor",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "jdk.monitor.logs",
+				"title": "Java: Show Language Server Logs",
+				"icon": "$(output)"
+			},
+			{
 				"command": "jdk.workspace.compile",
 				"title": "%jdk.workspace.compile%",
 				"category": "Java"
@@ -853,6 +883,21 @@
 				}
 			],
 			"view/title": [
+				{
+					"command": "jdk.monitor.restart",
+					"when": "view == jdk.runtimeMonitor",
+					"group": "navigation@1"
+				},
+				{
+					"command": "jdk.monitor.refresh",
+					"when": "view == jdk.runtimeMonitor",
+					"group": "navigation@2"
+				},
+				{
+					"command": "jdk.monitor.logs",
+					"when": "view == jdk.runtimeMonitor",
+					"group": "navigation@3"
+				},
 				{
 					"command": "jdk.workspace.newproject",
 					"when": "nbJdkReady && view == foundProjects",

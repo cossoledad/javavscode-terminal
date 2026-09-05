@@ -106,7 +106,7 @@ export class NbLanguageClient extends LanguageClient {
                 },
                 closed: function (): CloseHandlerResult {
                     logger.warn(`Connection to ${extConstants.SERVER_NAME} closed.`);
-                    if (!globalState.getClientPromise().activationPending) {
+                    if (!globalState.isDeactivated() && !globalState.getClientPromise().activationPending) {
                         restartWithJDKLater(10000, false);
                     }
                     return { action: CloseAction.DoNotRestart };

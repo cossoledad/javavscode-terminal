@@ -23,6 +23,7 @@ import { LOGGER } from '../../../logger';
 import { mock, instance, when, reset } from "ts-mockito";
 
 import * as path from 'path';
+import { extConstants } from '../../../constants';
 
 describe('localiser tests', () => {
     let loggerLogStub: sinon.SinonStub;
@@ -64,7 +65,7 @@ describe('localiser tests', () => {
                 let msg: string | null = null;
                 when(extMock?.extensionPath).thenReturn(path.join(currentDir, 'doesnt-exist'));
                 var mkInst = instance(extMock);
-                when(mockedExtns.getExtension("oracle.oracle-java")).thenReturn(mkInst);
+                when(mockedExtns.getExtension(extConstants.ORACLE_VSCODE_EXTENSION_ID)).thenReturn(mkInst);
                 try {
                     require('../../../localiser');
                 } catch (e) {
@@ -77,7 +78,7 @@ describe('localiser tests', () => {
                 let msg: string | null = null;
                 when(extMock?.extensionPath).thenReturn(path.join(currentDir, 'resources', 'corrupt'));
                 var mkInst = instance(extMock);
-                when(mockedExtns.getExtension("oracle.oracle-java")).thenReturn(mkInst);
+                when(mockedExtns.getExtension(extConstants.ORACLE_VSCODE_EXTENSION_ID)).thenReturn(mkInst);
                 try {
                     require('../../../localiser');
                 } catch (e) {
@@ -92,7 +93,7 @@ describe('localiser tests', () => {
             it('l10n initialized', () => {
                 when(extMock?.extensionPath).thenReturn(path.join(currentDir, 'resources'));
                 var mkInst = instance(extMock);
-                when(mockedExtns.getExtension("oracle.oracle-java")).thenReturn(mkInst);
+                when(mockedExtns.getExtension(extConstants.ORACLE_VSCODE_EXTENSION_ID)).thenReturn(mkInst);
                 require('../../../localiser');
                 expect(loggerLogStub.called).to.be.false;
             });
@@ -100,7 +101,7 @@ describe('localiser tests', () => {
                 when(extMock?.extensionPath).thenReturn(path.join(currentDir, 'resources'));
                 var mkExtInst = instance(extMock);
                 when(mockedEnv.language).thenReturn("en");
-                when(mockedExtns.getExtension("oracle.oracle-java")).thenReturn(mkExtInst);
+                when(mockedExtns.getExtension(extConstants.ORACLE_VSCODE_EXTENSION_ID)).thenReturn(mkExtInst);
                 when(mockedL10n.bundle).thenReturn(undefined);
                 let l10n = require('../../../localiser');
                 let l10nObj = l10n.l10n as { nbLocaleCode(): string, value(key: string, placeholderMap?: Record<string, any>): string };

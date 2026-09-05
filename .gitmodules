@@ -1,6 +1,8 @@
 [submodule "netbeans-l10n"]
 	path = netbeans-l10n
 	url = https://github.com/apache/netbeans-l10n.git
+	ignore = dirty
 [submodule "netbeans"]
 	path = netbeans
 	url = https://github.com/apache/netbeans.git
+	ignore = dirty
