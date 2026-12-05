@@ -11,7 +11,7 @@
 		"url": "https://github.com/cossoledad/javavscode-terminal.git"
 	},
 	"publisher": "ganjinbo",
-	"icon": "icons/java-p.png",
+	"icon": "icons/java-terminal.png",
 	"categories": [
 		"Programming Languages",
 		"Debuggers",
