@@ -21,12 +21,14 @@
 
 'use strict';
 
+import { workspaceAnalysis } from '../analysis/workspaceAnalysis';
 import { commands, debug, tests, workspace, CancellationToken, TestController, TestItem, TestRunProfileKind, TestRunRequest, Uri, TestRun, TestMessage, Location, Position, MarkdownString } from "vscode";
 import * as path from 'path';
 import { asRange, TestCase, TestSuite } from "../lsp/protocol";
 import { extCommands, builtInCommands, nbCommands } from "../commands/commands"
 import { extConstants } from "../constants";
 import { FileUtils } from "../utils";
+
 
 export class NbTestAdapter {
 
@@ -35,6 +37,9 @@ export class NbTestAdapter {
     private currentRun: TestRun | undefined;
     private itemsToRun: Set<TestItem> | undefined;
     private started: boolean = false;
+    private loadGeneration = 0;
+    private loaded = false;
+    private loading?: Promise<void>;
 
     constructor() {
         this.testController = tests.createTestController(extConstants.ORACLE_VSCODE_EXTENSION_ID + '.testController', 'Java');
@@ -42,18 +47,38 @@ export class NbTestAdapter {
         this.testController.createRunProfile('Run Tests', TestRunProfileKind.Run, runHandler);
         this.testController.createRunProfile('Debug Tests', TestRunProfileKind.Debug, runHandler);
         this.disposables.push(this.testController);
-        this.load();
+        this.testController.resolveHandler = item => item ? undefined : this.load();
+        this.testController.refreshHandler = () => { this.invalidateAnalysis(); return this.load(); };
     }
 
-    async load(): Promise<void> {
-        for (let workspaceFolder of workspace.workspaceFolders || []) {
-            const loadedTests: any = await commands.executeCommand(extCommands.loadWorkspaceTests, workspaceFolder.uri.toString());
-            if (loadedTests) {
-                loadedTests.forEach((suite: TestSuite) => {
-                    this.updateTests(suite);
-                });
-            }
+    load(): Promise<void> {
+        if (this.loaded || !workspaceAnalysis.acceptsRequests) {
+            return Promise.resolve();
         }
+        if (!this.loading) {
+            const generation = this.loadGeneration;
+            this.loading = this.loadProjects(generation).then(() => {
+                if (generation === this.loadGeneration) { this.loaded = true; }
+            }).finally(() => {
+                if (generation === this.loadGeneration) { this.loading = undefined; }
+            });
+        }
+        return this.loading;
+    }
+
+    private async loadProjects(generation: number): Promise<void> {
+        for (const folder of workspace.workspaceFolders ?? []) {
+            const suites = await commands.executeCommand<TestSuite[]>(extCommands.loadWorkspaceTests, folder.uri.toString());
+            if (generation !== this.loadGeneration) { return; }
+            suites?.forEach(suite => this.updateTests(suite));
+        }
+    }
+
+    invalidateAnalysis(): void {
+        this.loadGeneration++;
+        this.loaded = false;
+        this.loading = undefined;
+        this.testController.items.replace([]);
     }
 
     async run(request: TestRunRequest, cancellation: CancellationToken): Promise<void> {
@@ -121,6 +146,7 @@ export class NbTestAdapter {
     }
 
     dispose(): void {
+        this.invalidateAnalysis();
         this.cancel();
         for (const disposable of this.disposables) {
             disposable.dispose();

@@ -1,7 +1,7 @@
 # 在 vscode 目录开发与发布
 
 本 fork 的扩展 ID 是 `ganjinbo.oracle-java-terminal`。版本以本目录 `package.json` 的
-`version` 为准，当前为 `0.1.1`。根目录 Ant 打包也已改为读取该版本，不再默认改成 `0.1.0`。
+`version` 为准。根目录 Ant 打包读取该版本。
 
 ## 环境与首次构建
 
@@ -28,7 +28,7 @@ bash dev.sh bootstrap  # 仅全新、尚未应用补丁的 checkout 使用
 
 | 命令 | 用途 |
 | --- | --- |
-| `bash dev.sh prepare` | 编译 TypeScript；缺少语言服务器时先构建服务器，F5 自动调用 |
+| `bash dev.sh prepare` | 编译 TypeScript；缺少语言服务器时初始化并构建，F5 自动调用 |
 | `bash dev.sh watch` | 持续编译 TypeScript |
 | `bash dev.sh server` | 更新 nbcode 服务及本地化资源 |
 | `bash dev.sh netbeans` | 修改 netbeans Java 源码后重新构建上游平台和服务 |
@@ -37,7 +37,7 @@ bash dev.sh bootstrap  # 仅全新、尚未应用补丁的 checkout 使用
 | `bash dev.sh smoke` | 下载隔离的 VS Code，验证真实服务启动、监控命令和卡死重启；需要图形环境 |
 | `bash dev.sh debug ../../springbootboot` | 启动指定项目的 Extension Development Host，需要 PATH 中有 `code` |
 | `bash dev.sh package` | 调用完整 Ant 打包流程，产物在 `../build/oracle-java-<version>.vsix` |
-| `bash dev.sh publish ../build/oracle-java-0.1.1.vsix` | 使用 vsce 发布已经检查过的指定 VSIX |
+| `bash dev.sh publish ../build/oracle-java-0.2.0.vsix` | 使用 vsce 发布已经检查过的指定 VSIX |
 
 `prepare` 仅在缺少依赖时安装依赖。有 lockfile 时用 `npm ci`；当前工作区原有
 `package-lock.json` 删除状态不会因 prepare 恢复。更改依赖后应主动运行 `npm install`。
@@ -52,8 +52,7 @@ bash dev.sh bootstrap  # 仅全新、尚未应用补丁的 checkout 使用
 
 ## F5 与 mise JDK
 
-在 VS Code 打开 `vscode` 目录，选择 **Run Extension** 后 F5。在新窗口打开测试项目。
-外层窗口用于 TypeScript 断点，内层窗口用于 Java 项目 Run/Debug。调试 userdir 按工作区隔离。
+在 VS Code 打开仓库根目录，选择 **Java Extension: Spring Boot** 后按 F5。Extension Development Host 会打开同级的 `springbootboot`。测试其他仓库时使用 **Java Extension: Empty Window**，然后在新窗口打开项目。修改 NetBeans 源码后执行 **Rebuild NetBeans and Java Extension** 任务。外层窗口用于 TypeScript 断点，内层窗口用于 Java 项目 Run/Debug。
 如果同一窗口启用了上游 Oracle Java 插件，建议在测试 profile 禁用它，避免双语言服务器。
 
 F5 的 preLaunchTask 只能给编译子进程设置环境，不能反向更新已运行的 VS Code 环境。
@@ -95,6 +94,12 @@ RSS 是常驻物理内存，不等于 JVM heap。Linux 根据 `/proc` socket ino
 超时可通过日志检查。**重启会断开调试连接，也可能结束服务进程组内启动的应用/构建任务**，
 随后需要重新 Run/Debug；不重载整个 VS Code，不删除缓存。
 
+## 同步 Oracle 上游
+
+在仓库根目录运行 `bash script/upstream-sync.sh status` 查看上游发布标签和当前构建输入。`bash script/upstream-sync.sh prepare vX.Y.Z /path/to/worktree` 会抓取指定标签，并在从 `custom` 创建的工作树合入。冲突保留在该工作树中。解决 manifest 冲突后基于合并结果重新生成并检查 npm lockfile。
+
+先在独立工作树运行 `vscode/dev.sh bootstrap`。随后执行单元测试、运行冒烟和 VSIX 打包。Oracle 自带补丁之后应用 `patches/workspace-analysis.diff`，其中记录了服务端入口和项目筛选接入。自有 Gradle 刷新适配和 VS Code 界面分别位于 `nbcode/integration` 和 `vscode/src/analysis`。验证后把集成分支快进到 `custom`。发布时使用同一工作树生成的 VSIX，记录 Oracle 标签、两个子模块提交和 npm lockfile。
+
 ## 子模块 Git 提示
 
 `.gitmodules` 对 netbeans 和 netbeans-l10n 设置 `ignore = dirty`，隐藏内部补丁和构建变动，
@@ -103,6 +108,8 @@ RSS 是常驻物理内存，不等于 JVM heap。Linux 根据 `/proc` socket ino
 `git status --ignore-submodules=none`。此设置不删除、还原或提交子模块内容。
 
 ## 验收
+
+使用 `JAVA_ANALYSIS_SMOKE_PROJECT=/home/ganjb/project/springbootboot bash dev.sh smoke` 在隔离副本上检查工作区分析、Java 语义功能、切换分支、排除规则和重分析。`bash dev.sh smoke` 在空工作区验证启动和卡死重启。
 
 `smoke` 启动的是独立 Linux Electron，不是 Windows 上已有的 VS Code。当前 Ubuntu/WSL
 若提示缺少 `libnspr4.so`、`libnss3.so`、`libasound.so.2`，需提供 `libnspr4`、`libnss3`、

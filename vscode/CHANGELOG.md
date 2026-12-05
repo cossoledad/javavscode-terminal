@@ -21,6 +21,13 @@
 -->
 # Change Log
 
+## Java(Ganjb) 0.2.0
+
+- Integrated Oracle Java v27.0.1 and NetBeans 31.
+- Added configurable project exclusions, a manual startup mode and workspace reanalysis with progress and cancellation.
+- Added JVM heap reporting and on-demand test discovery.
+- Added root F5 launch configurations and an upstream integration script.
+
 ## Version 27.0.1
 ### What's Changed
 #### Other Changes

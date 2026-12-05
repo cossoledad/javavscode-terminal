@@ -45,8 +45,8 @@
 			"args": [
 				"--extensionDevelopmentPath=${workspaceFolder}",
 				"--extensionTestsPath=${workspaceFolder}/out/test/suite/index",
-				"--extensions-dir", "{workspaceFolder}/out/test/vscode/exts",
-				"--user-data-dir", "{workspaceFolder}/out/test/vscode/user",
+				"--extensions-dir", "${workspaceFolder}/out/test/vscode/exts",
+				"--user-data-dir", "${workspaceFolder}/out/test/vscode/user",
 				"${workspaceFolder}/out/test/ws"
 			],
 			"outFiles": [

@@ -13,6 +13,7 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 */
+import { workspaceAnalysis } from '../analysis/workspaceAnalysis';
 import { StreamInfo } from "vscode-languageclient/node";
 import { getUserConfigLaunchOptionsDefaults } from "./launchOptions";
 import { LOGGER } from '../logger';
@@ -98,32 +99,46 @@ const enableDisableNbjavacModule = (intialConfigs: userDefinedLaunchOptionsType)
 }
 
 
-const serverBuilder = (intialConfigs: userDefinedLaunchOptionsType) => {
+const serverBuilder = (intialConfigs: userDefinedLaunchOptionsType, cache?: string) => {
     enableDisableNbjavacModule(intialConfigs);
-    launchNbcode(intialConfigs);
+    launchNbcode(intialConfigs, cache);
 
     return establishConnection;
 }
+
 
 export const clientInit = () => {
     globalState.setDeactivated(false);
     const promise = globalState.getClientPromise();
     const callbacks = promise.setClient;
-    getUserConfigLaunchOptionsDefaults().then((intialConfigs: userDefinedLaunchOptionsType) => {
+    getUserConfigLaunchOptionsDefaults().then(async (intialConfigs: userDefinedLaunchOptionsType) => {
         if (callbacks !== promise.setClient || globalState.isDeactivated()) { return; }
-        const connection: () => Promise<StreamInfo> = serverBuilder(intialConfigs);
-        const client = NbLanguageClient.build(connection, LOGGER);
+        const analysis = await workspaceAnalysis.prepareLaunch();
+        if (callbacks !== promise.setClient || globalState.isDeactivated()) { return; }
+        const connection: () => Promise<StreamInfo> = serverBuilder(intialConfigs, analysis.cache);
+        const client = NbLanguageClient.build(connection, LOGGER, analysis.options);
+        workspaceAnalysis.attach(client, analysis.options.id);
         LOGGER.log('Language Client: Starting');
         client.start().then(() => {        
             if (callbacks !== promise.setClient || globalState.isDeactivated()) { void client.stop(); return; }
             registerListenersAfterClientInit();
             registerNotificationListeners(client);
             registerRequestListeners(client);
-            createViews();
             LOGGER.log('Language Client: Ready');
             globalState.getClientPromise().initializedSuccessfully(client);
-
-        }).catch(callbacks[1]);
-    }).catch(callbacks[1]);
+            createViews(client);
+            workspaceAnalysis.connected(analysis.options.id);
+        }).catch(error => {
+            if (callbacks === promise.setClient && !globalState.isDeactivated()) {
+                workspaceAnalysis.failed(error);
+            }
+            callbacks[1](error);
+        });
+    }).catch(error => {
+        if (callbacks === promise.setClient && !globalState.isDeactivated()) {
+            workspaceAnalysis.failed(error);
+        }
+        callbacks[1](error);
+    });
    
 }

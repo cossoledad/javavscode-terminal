@@ -38,6 +38,7 @@ import { Telemetry } from './telemetry/telemetry';
 import { trustProvider } from './configurations/trustWorkspace';
 import { LOGGER } from './logger';
 import { registerMonitor } from './monitor/monitor';
+import { workspaceAnalysis } from './analysis/workspaceAnalysis';
 
 export async function activate(context: ExtensionContext): Promise<VSNetBeansAPI> {
     const contextInfo = new ExtensionContextInfo(context);
@@ -56,6 +57,7 @@ export async function activate(context: ExtensionContext): Promise<VSNetBeansAPI
 
     Telemetry.initializeTelemetry(contextInfo);
     registerConfigChangeListeners(context);
+    workspaceAnalysis.register(context);
     clientInit();
     registerDebugger(context);
     registerMonitor(context);

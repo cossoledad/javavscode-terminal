@@ -1,0 +1,29 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Java Extension: Spring Boot",
+            "type": "extensionHost",
+            "request": "launch",
+            "runtimeExecutable": "${execPath}",
+            "args": [
+                "--extensionDevelopmentPath=${workspaceFolder}/vscode",
+                "--disable-extensions",
+                "${workspaceFolder}/../springbootboot"
+            ],
+            "outFiles": ["${workspaceFolder}/vscode/out/**/*.js"],
+            "preLaunchTask": "Prepare Java Extension",
+            "env": { "nbcode_userdir": "local" }
+        },
+        {
+            "name": "Java Extension: Empty Window",
+            "type": "extensionHost",
+            "request": "launch",
+            "runtimeExecutable": "${execPath}",
+            "args": ["--extensionDevelopmentPath=${workspaceFolder}/vscode", "--disable-extensions"],
+            "outFiles": ["${workspaceFolder}/vscode/out/**/*.js"],
+            "preLaunchTask": "Prepare Java Extension",
+            "env": { "nbcode_userdir": "local" }
+        }
+    ]
+}

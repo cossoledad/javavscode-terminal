@@ -1,0 +1,1138 @@
+diff --git a/extide/gradle/src/org/netbeans/modules/gradle/loaders/GradleProjectLoaderImpl.java b/extide/gradle/src/org/netbeans/modules/gradle/loaders/GradleProjectLoaderImpl.java
+--- a/extide/gradle/src/org/netbeans/modules/gradle/loaders/GradleProjectLoaderImpl.java
++++ b/extide/gradle/src/org/netbeans/modules/gradle/loaders/GradleProjectLoaderImpl.java
+@@ -58,7 +58,7 @@
+         List<AbstractProjectLoader> loaders = new LinkedList<>();
+ 
+         if (!options.isIgnoreCache()) loaders.add(new DiskCacheProjectLoader(ctx));
+-        if (GradleExperimentalSettings.getDefault().isBundledLoading()) {
++        if (!options.isIgnoreCache() && GradleExperimentalSettings.getDefault().isBundledLoading()) {
+             loaders.add(new BundleProjectLoader(ctx));
+             loaders.add(new DiskCacheProjectLoader(ctx));
+         }
+diff --git a/extide/gradle/src/org/netbeans/modules/gradle/queries/ProjectContainerProviderImpl.java b/extide/gradle/src/org/netbeans/modules/gradle/queries/ProjectContainerProviderImpl.java
+--- a/extide/gradle/src/org/netbeans/modules/gradle/queries/ProjectContainerProviderImpl.java
++++ b/extide/gradle/src/org/netbeans/modules/gradle/queries/ProjectContainerProviderImpl.java
+@@ -24,6 +24,7 @@
+ import java.util.HashSet;
+ import java.util.Map;
+ import java.util.Set;
++import java.util.function.Predicate;
+ import java.util.logging.Level;
+ import java.util.logging.Logger;
+ import org.netbeans.api.project.Project;
+@@ -52,11 +53,20 @@
+ 
+     @Override
+     public Result getContainedProjects() {
+-        return new Result(getSubprojects(), false);
++        return getContainedProjects(dir -> true);
++    }
++
++    @Override
++    public Result getContainedProjects(Predicate<FileObject> accept) {
++        return new Result(getSubprojects(accept), false);
+     }
+ 
+     @Override
+     public Set<? extends Project> getSubprojects() {
++        return getSubprojects(dir -> true);
++    }
++
++    private Set<? extends Project> getSubprojects(Predicate<FileObject> accept) {
+         Set<Project> ret = null;
+ 
+         Project root = ProjectUtils.rootOf(project);
+@@ -70,7 +80,7 @@
+                     String subPath = sub.getKey().substring(ourPath.length());
+                     if (subPath.indexOf(':') < 0) {
+                         FileObject fo = FileUtil.toFileObject(sub.getValue());
+-                        if (fo != null) {
++                        if (fo != null && accept.test(fo)) {
+                             try {
+                                 Project p = ProjectManager.getDefault().findProject(fo);
+                                 if (p != null) {
+diff --git a/ide/parsing.indexing/src/org/netbeans/modules/parsing/impl/indexing/PathRegistry.java b/ide/parsing.indexing/src/org/netbeans/modules/parsing/impl/indexing/PathRegistry.java
+--- a/ide/parsing.indexing/src/org/netbeans/modules/parsing/impl/indexing/PathRegistry.java
++++ b/ide/parsing.indexing/src/org/netbeans/modules/parsing/impl/indexing/PathRegistry.java
+@@ -785,6 +785,9 @@
+             assert roots != null;
+             List<URL> result = new ArrayList<>(roots.length);
+             for (int i=0; i<roots.length; i++) {
++                if (IndexabilityQuery.getInstance().preventIndexing(roots[i])) {
++                    continue;
++                }
+                 final URL url = roots[i].toURL();
+                 assert noHostPart(url) : url;
+                 if (cacheDirs != null) {
+diff --git a/ide/projectapi/nbproject/org-netbeans-modules-projectapi.sig b/ide/projectapi/nbproject/org-netbeans-modules-projectapi.sig
+--- a/ide/projectapi/nbproject/org-netbeans-modules-projectapi.sig
++++ b/ide/projectapi/nbproject/org-netbeans-modules-projectapi.sig
+@@ -402,6 +402,9 @@
+ CLSS public abstract interface org.netbeans.spi.project.ProjectContainerProvider
+ innr public final static Result
+ meth public abstract org.netbeans.spi.project.ProjectContainerProvider$Result getContainedProjects()
++meth public org.netbeans.spi.project.ProjectContainerProvider$Result getContainedProjects(java.util.function.Predicate<org.openide.filesystems.FileObject>)
++ anno 0 org.netbeans.api.annotations.common.NonNull()
++ anno 1 org.netbeans.api.annotations.common.NonNull()
+  anno 0 org.netbeans.api.annotations.common.NonNull()
+ meth public abstract void addChangeListener(javax.swing.event.ChangeListener)
+  anno 1 org.netbeans.api.annotations.common.NonNull()
+diff --git a/ide/projectapi/src/org/netbeans/spi/project/ProjectContainerProvider.java b/ide/projectapi/src/org/netbeans/spi/project/ProjectContainerProvider.java
+--- a/ide/projectapi/src/org/netbeans/spi/project/ProjectContainerProvider.java
++++ b/ide/projectapi/src/org/netbeans/spi/project/ProjectContainerProvider.java
+@@ -21,6 +21,9 @@
+ 
+ import java.util.Collections;
+ import java.util.Set;
++import java.util.function.Predicate;
++import java.util.stream.Collectors;
++import org.openide.filesystems.FileObject;
+ import javax.swing.event.ChangeListener;
+ import org.netbeans.api.annotations.common.NonNull;
+ import org.netbeans.api.project.Project;
+@@ -36,6 +39,16 @@
+ public interface ProjectContainerProvider {
+ 
+     @NonNull Result getContainedProjects();
++
++    /**
++     * Returns contained projects with accepted directories. Providers can override this
++     * to check the directory before constructing an IDE project model.
++     */
++    default @NonNull Result getContainedProjects(@NonNull Predicate<FileObject> accept) {
++        Result result = getContainedProjects();
++        return new Result(result.getProjects().stream()
++                .filter(p -> accept.test(p.getProjectDirectory())).collect(Collectors.toSet()), result.isRecursive());
++    }
+     
+  /**
+      * Add a listener to changes in the set of dependency projects.
+diff --git a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/WorkspaceProjectReload.java b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/WorkspaceProjectReload.java
+new file mode 100644
+--- /dev/null
++++ b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/WorkspaceProjectReload.java
+@@ -0,0 +1,27 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.netbeans.modules.java.lsp.server;
++
++import java.util.concurrent.CompletionStage;
++import org.netbeans.api.project.Project;
++
++/** Reloads build models whose cache is independent of the NetBeans cache directory. */
++public interface WorkspaceProjectReload {
++    CompletionStage<Void> reload(Project project);
++}
+diff --git a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/debugging/launch/NbProcessConsole.java b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/debugging/launch/NbProcessConsole.java
+--- a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/debugging/launch/NbProcessConsole.java
++++ b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/debugging/launch/NbProcessConsole.java
+@@ -34,7 +34,8 @@
+     private static final String STDOUT = "stdout";
+     private static final String STDERR = "stderr";
+     private final Consumer<ConsoleMessage> messageConsumer;
+-    private boolean stopped;
++    private volatile boolean stopped;
++    private final ThreadLocal<Boolean> deliveringOutput = new ThreadLocal<>();
+     
+     private final PipedOutputStream inputSource = new PipedOutputStream();
+     private BufferedWriter inputBuffer;
+@@ -102,14 +103,25 @@
+ 
+     @Override
+     protected void stdOut(String line) {
+-        ConsoleMessage msg = new ConsoleMessage(line, STDOUT);
+-        messageConsumer.accept(msg);
++        deliver(line, STDOUT);
+     }
+ 
+     @Override
+     public void stdErr(String line) {
+-        ConsoleMessage msg = new ConsoleMessage(line, STDERR);
+-        messageConsumer.accept(msg);
++        deliver(line, STDERR);
++    }
++
++    private void deliver(String line, String category) {
++        // A disconnected DAP transport can log a write error to this same console.
++        if (stopped || deliveringOutput.get() != null) {
++            return;
++        }
++        deliveringOutput.set(true);
++        try {
++            messageConsumer.accept(new ConsoleMessage(line, category));
++        } finally {
++            deliveringOutput.remove();
++        }
+     }
+ 
+     @Override
+diff --git a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/NbCodeClientWrapper.java b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/NbCodeClientWrapper.java
+--- a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/NbCodeClientWrapper.java
++++ b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/NbCodeClientWrapper.java
+@@ -141,6 +141,11 @@
+     }
+ 
+     @Override
++    public void analysisStatus(WorkspaceAnalysis.Status status) {
++        remote.analysisStatus(status);
++    }
++
++    @Override
+     public void publishDiagnostics(PublishDiagnosticsParams diagnostics) {
+         remote.publishDiagnostics(diagnostics);
+     }
+diff --git a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/NbCodeLanguageClient.java b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/NbCodeLanguageClient.java
+--- a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/NbCodeLanguageClient.java
++++ b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/NbCodeLanguageClient.java
+@@ -42,6 +42,10 @@
+  * @author sdedic
+  */
+ public interface NbCodeLanguageClient extends LanguageClient {
++
++    @JsonNotification("nbcode/analysisStatus")
++    default void analysisStatus(WorkspaceAnalysis.Status status) {
++    }
+ 
+     /**
+      * Shows a message in the status bar. Log- and Info-type messages are shown "as is".
+diff --git a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/Server.java b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/Server.java
+--- a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/Server.java
++++ b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/Server.java
+@@ -414,6 +414,19 @@
+ 
+         private static final Logger LOG = Logger.getLogger(LanguageServerImpl.class.getName());
+         private NbCodeClientWrapper client;
++        private volatile WorkspaceAnalysis analysis;
++
++        WorkspaceAnalysis analysis() {
++            return analysis;
++        }
++
++        boolean analysisAllows(FileObject file) {
++            return analysis == null || analysis.allows(file);
++        }
++
++        boolean analysisAllows(String uri) {
++            return analysis == null || analysis.allows(uri);
++        }
+         private final TextDocumentServiceImpl textDocumentService = new TextDocumentServiceImpl(this);
+         private final WorkspaceServiceImpl workspaceService = new WorkspaceServiceImpl(this);
+         private final InstanceContent   sessionServices = new InstanceContent();
+@@ -492,7 +505,7 @@
+          */
+         @Override
+         public CompletableFuture<Project[]> asyncOpenSelectedProjects(List<FileObject> projectCandidates, boolean addWorkspace) {
+-            if (projectCandidates == null || projectCandidates.isEmpty()) {
++            if (projectCandidates == null || projectCandidates.isEmpty() || analysis != null && analysis.manual()) {
+                 return CompletableFuture.completedFuture(new Project[0]);
+             }
+             CompletableFuture<Project[]> f = new CompletableFuture<>();
+@@ -515,8 +528,11 @@
+         })
+         @Override
+         public CompletableFuture<Project> asyncOpenFileOwner(FileObject file) {
++            if (!analysisAllows(file)) {
++                return CompletableFuture.completedFuture(null);
++            }
+             Project prj = FileOwnerQuery.getOwner(file);
+-            if (prj == null) {
++            if (prj == null || !analysisAllows(prj.getProjectDirectory())) {
+                 return CompletableFuture.completedFuture(null);
+             }
+             // first wait on the initial workspace open/init.
+@@ -613,7 +629,15 @@
+                 int index = 0;
+                 if (projectCandidates != null) {
+                     for (FileObject candidate : projectCandidates) {
++                        if (candidate == null || !analysisAllows(candidate)) {
++                            index++;
++                            continue;
++                        }
+                         Project prj = FileOwnerQuery.getOwner(candidate);
++                        if (prj != null && !analysisAllows(prj.getProjectDirectory())) {
++                            index++;
++                            continue;
++                        }
+                         LOG.log(Level.FINER, "Opening {0} for candidate {1}, directory is {2}", new Object[] { prj, candidate, prj == null ? null : prj.getProjectDirectory() });
+                         if (prj != null) {
+                             candidateMapping[index] = prj;
+@@ -692,40 +716,44 @@
+ 
+             LOG.log(Level.FINER, id + ": Opening projects: {0}", Arrays.asList(toOpen));
+ 
+-            // before the projects are officialy 'opened', try to prime the projects
+-            for (Project p : toOpen) {
+-                ActionProvider pap = p.getLookup().lookup(ActionProvider.class);
+-                if (pap == null) {
+-                    LOG.log(Level.FINER, "{0}: No action provider at all !", id);
+-                    continue;
+-                }
+-                if (!Arrays.asList(pap.getSupportedActions()).contains(ActionProvider.COMMAND_PRIME)) {
+-                    LOG.log(Level.FINER, "{0}: No action provider gives PRIME", id);
+-                    // this may take some while; so better call outside of any locks.
+-                    continue;
+-                }
+-                LOG.log(Level.FINER, "{0}: Found Priming action: {1}", new Object[]{id, p});
+-                if (pap.isActionEnabled(ActionProvider.COMMAND_PRIME, Lookup.EMPTY)) {
+-                    final CompletableFuture<Void> primeF = new CompletableFuture<>();
+-                    LOG.log(Level.FINER, "{0}: Found enabled Priming build for: {1}", new Object[]{id, p});
+-                    ActionProgress progress = new ActionProgress() {
+-                        @Override
+-                        protected void started() {}
+-
+-                        @Override
+-                        public void finished(boolean success) {
+-                            LOG.log(Level.FINER, id + ": Priming build completed for project " + p);
+-                            primeF.complete(null);
+-                        }
+-                    };
+-                    primingBuilds.add(primeF);
+-
+-                    pap.invokeAction(ActionProvider.COMMAND_PRIME, Lookups.fixed(progress));
++            // A controlled import primes one approved model at a time.
++            if (analysis != null) {
++                CompletableFuture<Void> serial = CompletableFuture.completedFuture(null);
++                for (Project p : toOpen) {
++                    serial = serial.thenComposeAsync(unused -> {
++                        analysis.preparing(p);
++                        return primeProject(p, id).thenCompose(v -> analysis.reload(p));
++                    }, SERVER_INIT_RP);
++                }
++                primingBuilds.add(serial);
++            } else {
++                for (Project p : toOpen) {
++                    primingBuilds.add(primeProject(p, id));
+                 }
+             }
+             return primingBuilds.toArray(new CompletableFuture[0]);
+         }
+-        
++
++        private CompletableFuture<Void> primeProject(Project project, int id) {
++            ActionProvider provider = project.getLookup().lookup(ActionProvider.class);
++            if (provider == null || !Arrays.asList(provider.getSupportedActions()).contains(ActionProvider.COMMAND_PRIME)
++                    || !provider.isActionEnabled(ActionProvider.COMMAND_PRIME, Lookup.EMPTY)) {
++                return CompletableFuture.completedFuture(null);
++            }
++            CompletableFuture<Void> priming = new CompletableFuture<>();
++            provider.invokeAction(ActionProvider.COMMAND_PRIME, Lookups.fixed(new ActionProgress() {
++                @Override protected void started() {}
++                @Override public void finished(boolean success) {
++                    LOG.log(Level.FINER, "{0}: Priming finished for {1}: {2}", new Object[]{id, project, success});
++                    if (!success && analysis != null) {
++                        analysis.problem(project.getProjectDirectory().getNameExt() + ": project initialization failed");
++                    }
++                    priming.complete(null);
++                }
++            }));
++            return priming;
++        }
++
+         private void asyncOpenSelectedProjects1(CompletableFuture<Project[]> f, Project[] previouslyOpened, Project[] candidateMapping, List<Project> initialProjects, boolean addToWorkspace) {
+             long t = System.currentTimeMillis();
+             int id = this.openRequestId.getAndIncrement();
+@@ -739,7 +767,8 @@
+             subprojectProcessor.set((projects) -> {
+                 Set<Project> additionalProjects = new LinkedHashSet<>();
+                 for (Project prj : projects) {
+-                    Set<Project> containedProjects = ProjectUtils.getContainedProjects(prj, true);
++                    Collection<? extends Project> containedProjects = analysis == null
++                            ? ProjectUtils.getContainedProjects(prj, true) : analysis.children(prj);
+                     if (containedProjects != null) {
+                         LOG.log(Level.FINE, "Project {0} reports contained projects: {1}", new Object[] { prj, containedProjects });
+                         additionalProjects.addAll(containedProjects);
+@@ -761,6 +790,9 @@
+                         throw new IllegalStateException(ex);
+                     }
+                     for (Project prj : processedProjects) {
++                        if (analysis != null && OpenProjects.getDefault().isProjectOpen(prj)) {
++                            analysis.remember(prj.getProjectDirectory(), "", true);
++                        }
+                         //init source groups/FileOwnerQuery:
+                         ProjectUtils.getSources(prj).getSourceGroups(Sources.TYPE_GENERIC);
+                         final CompletableFuture<Void> prjF = local.get(prj);
+@@ -772,8 +804,8 @@
+                     projectSet.retainAll(openedProjects);
+                     projectSet.addAll(processedProjects);
+ 
+-                    Project[] prjsRequested = projects.toArray(new Project[processedProjects.size()]);
+-                    Project[] prjs = projects.toArray(new Project[processedProjects.size()]);
++                    Project[] prjsRequested = processedProjects.toArray(Project[]::new);
++                    Project[] prjs = prjsRequested;
+                     LOG.log(Level.FINER, "{0}: Finished opening projects: {1}", new Object[]{id, Arrays.asList(processedProjects)});
+                     synchronized (this) {
+                         openedProjects = projectSet;
+@@ -923,7 +955,8 @@
+                         JAVA_ENABLE_PREVIEW,
+                         NBLS_DOCUMENT_SYMBOLS,
+                         NBLS_GET_DIAGNOSTICS,
+-                        NBLS_GET_SERVER_DIRECTORIES
++                        NBLS_GET_SERVER_DIRECTORIES,
++                        WorkspaceAnalysis.STATE_COMMAND
+                 ));
+                 for (CodeActionsProvider codeActionsProvider : Lookup.getDefault().lookupAll(CodeActionsProvider.class)) {
+                     commands.addAll(codeActionsProvider.getCommands());
+@@ -958,6 +991,7 @@
+         public CompletableFuture<InitializeResult> initialize(InitializeParams init) {
+             NbCodeClientCapabilities capa = NbCodeClientCapabilities.get(init);
+             client.setClientCaps(capa);
++            analysis = WorkspaceAnalysis.create(init.getInitializationOptions(), client::analysisStatus);
+             if (capa != null && capa.wantsTelemetryEnabled()) {
+                 LspServerTelemetryManager.getInstance().connect(client, lspSession.getLspServer().getRunningFuture());
+             }
+@@ -991,6 +1025,10 @@
+             // as this could return nulls to clients that do not expect any.
+             CompletableFuture<Project[]> prjs = new CompletableFuture<Project[]>();
+             SERVER_INIT_RP.post(() -> {
++                if (analysis != null) {
++                    openAnalysisProjects(projectCandidates, prjs);
++                    return;
++                }
+                 List<FileObject> additionalCandidates = new ArrayList<>();
+                 AtomicBoolean cancel = new AtomicBoolean();
+                 ProgressHandle h = ProgressHandle.createHandle("Collecting workspace projects...", () -> {
+@@ -1020,11 +1058,20 @@
+             });
+ 
+             // chain showIndexingComplete message after initial project open.
+-            prjs.thenApply((candidates) -> {
+-                Project[] nonNulls = Arrays.asList(candidates).stream().filter(Objects::nonNull).toArray(Project[]::new);
++            prjs.whenComplete((candidates, error) -> {
++                if (error != null) {
++                    possibleWaitedPrjs.complete(new Project[0]);
++                    failAnalysis(error);
++                    return;
++                }
++                Project[] nonNulls = Arrays.stream(candidates).filter(Objects::nonNull).toArray(Project[]::new);
+                 possibleWaitedPrjs.complete(nonNulls);
+-                return nonNulls;
+-            }).thenApply(this::showIndexingCompleted);
++                if (analysis == null) {
++                    showIndexingCompleted(nonNulls);
++                } else if (!analysis.manual() && !analysis.cancelled()) {
++                    SERVER_INIT_RP.post(this::finishAnalysis);
++                }
++            });
+ 
+             initializeOptions();
+ 
+@@ -1036,6 +1083,58 @@
+                         constructInitResponse(init, checkJavaSupport(), capa)
+                     )
+             );
++        }
++
++        private void openAnalysisProjects(List<FileObject> folders, CompletableFuture<Project[]> result) {
++            AtomicBoolean cancelled = new AtomicBoolean();
++            try (ProgressHandle progress = ProgressHandle.createHandle("Discovering Java projects", () -> {
++                cancelled.set(true);
++                return true;
++            })) {
++                progress.start();
++                List<FileObject> candidates = analysis.discover(folders, cancelled);
++                if (cancelled.get() || analysis.manual()) {
++                    analysis.update(cancelled.get() ? "cancelled" : "waiting");
++                    result.complete(new Project[0]);
++                    return;
++                }
++                Set<FileObject> inputs = new LinkedHashSet<>(folders);
++                inputs.addAll(candidates);
++                analysis.update("importing");
++                asyncOpenSelectedProjects0(result, new ArrayList<>(inputs), true, true);
++            } catch (IOException | RuntimeException error) {
++                result.completeExceptionally(error);
++            }
++        }
++
++        private void finishAnalysis() {
++            try {
++                analysis.inspectModels(workspaceProjects.getNow(new Project[0]));
++                JavaSource java = checkJavaSupport();
++                if (java == null) {
++                    throw new IOException("The Java indexer is unavailable");
++                }
++                java.runWhenScanFinished(controller -> {
++                    analysis.update("diagnostics");
++                    textDocumentService.refreshAnalysisDiagnostics().whenComplete((done, error) -> {
++                        if (error == null) {
++                            analysis.finish();
++                        } else {
++                            failAnalysis(error);
++                        }
++                    });
++                }, true);
++            } catch (IOException | RuntimeException error) {
++                failAnalysis(error);
++            }
++        }
++
++        private void failAnalysis(Throwable error) {
++            LOG.log(Level.WARNING, "Workspace analysis failed", error);
++            if (analysis != null) {
++                analysis.problem(WorkspaceAnalysis.reason(error));
++                analysis.update("failed");
++            }
+         }
+ 
+         private void collectProjectCandidates(FileObject fo, List<FileObject> candidates, AtomicBoolean cancel) throws IOException {
+@@ -1082,8 +1181,7 @@
+                         if (configs.get(0) instanceof JsonObject) {
+                             textDocumentService.updateJavaHintPreferences((JsonObject) configs.get(0));
+                         } else {
+-                            textDocumentService.hintsSettingsRead = true;
+-                            textDocumentService.reRunDiagnostics();
++                            textDocumentService.markDiagnosticPreferencesReady();
+                         }
+ 
+                         JsonPrimitive newProjectJDKHomePath = null;
+@@ -1102,8 +1200,7 @@
+                             }
+                         }
+                     } else {
+-                        textDocumentService.hintsSettingsRead = true;
+-                        textDocumentService.reRunDiagnostics();
++                        textDocumentService.markDiagnosticPreferencesReady();
+                         textDocumentService.updateProjectJDKHome(null);
+                     }
+                 });
+diff --git a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/TextDocumentServiceImpl.java b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/TextDocumentServiceImpl.java
+--- a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/TextDocumentServiceImpl.java
++++ b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/TextDocumentServiceImpl.java
+@@ -2099,6 +2099,12 @@
+             // the order here is important ! As the file may cease to exist, it's
+             // important that the doucment is already gone form the client.
+             Document doc = server.getOpenedDocuments().notifyClosed(uri);
++            synchronized (diagnosticTasks) {
++                RequestProcessor.Task task = diagnosticTasks.remove(uri);
++                if (task != null) {
++                    task.cancel();
++                }
++            }
+             FileObject file = fromURI(uri, true);
+             EditorCookie ec = file != null ? file.getLookup().lookup(EditorCookie.class) : null;
+             if (ec == null && doc != null) {
+@@ -2299,7 +2305,8 @@
+     }
+ 
+     private void runDiagnosticTasks(String uri, boolean force) {
+-        if (server.openedProjects().getNow(null) == null) {
++        WorkspaceAnalysis analysis = WorkspaceAnalysis.of(server);
++        if (analysis != null && !analysis.allows(uri) || server.openedProjects().getNow(null) == null) {
+             return;
+         }
+ 
+@@ -2364,7 +2371,33 @@
+     }
+ 
+     private static final int DELAY = 500;
+-    public boolean hintsSettingsRead = false;
++    public volatile boolean hintsSettingsRead;
++    private final CompletableFuture<Void> diagnosticPreferencesReady = new CompletableFuture<>();
++
++    void markDiagnosticPreferencesReady() {
++        hintsSettingsRead = true;
++        diagnosticPreferencesReady.complete(null);
++        reRunDiagnostics();
++    }
++
++    CompletableFuture<Void> refreshAnalysisDiagnostics() {
++        return diagnosticPreferencesReady.thenApply(v -> v).orTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
++                .thenCompose(v -> {
++                    CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
++                    for (String uri : server.getOpenedDocuments().getUris()) {
++                        Document doc = server.getOpenedDocuments().getDocument(uri);
++                        long version = documentVersion(doc);
++                        pending = pending.thenCompose(nothing -> computeDiagnostics(uri, EnumSet.allOf(ErrorProvider.Kind.class))
++                                .thenAccept(diags -> {
++                                    Document current = server.getOpenedDocuments().getDocument(uri);
++                                    if (current != null && current == doc && documentVersion(current) == version) {
++                                        publishDiagnostics(uri, diags);
++                                    }
++                                }));
++                    }
++                    return pending;
++                });
++    }
+     private FileObject hintsPrefsFile = null;
+     
+     /**
+@@ -2492,7 +2525,6 @@
+     }
+     
+     void updateJavaHintPreferences(JsonObject configuration) {
+-        this.hintsSettingsRead = true;
+         
+         if (configuration != null && configuration.has("preferences") && configuration.get("preferences").isJsonPrimitive()) {
+             JsonElement pathPrimitive = configuration.get("preferences");
+@@ -2506,7 +2538,7 @@
+                 this.hintsPrefsFile = null;
+             }
+         }
+-        reRunDiagnostics();
++        markDiagnosticPreferencesReady();
+     }
+     
+     void updateProjectJDKHome(JsonPrimitive configuration) {
+@@ -2543,6 +2575,10 @@
+      * @return FileObject or null if missing.
+      */
+     private FileObject fromURI(String uri, boolean tryHard) {
++        WorkspaceAnalysis analysis = WorkspaceAnalysis.of(server);
++        if (analysis != null && !analysis.allows(uri)) {
++            return null;
++        }
+         try {
+             FileObject file = Utils.fromUri(uri);
+             if (tryHard) {
+@@ -3045,11 +3081,9 @@
+         String uri = params.getTextDocument().getUri();
+         
+         return client.getClientConfigurationManager().getConfiguration(NETBEANS_INLAY_HINT, uri).thenCompose(c -> {
+-            FileObject file;
+-            try {
+-                file = Utils.fromUri(uri);
+-            } catch (MalformedURLException ex) {
+-                return CompletableFuture.failedFuture(ex);
++            FileObject file = fromURI(uri);
++            if (file == null) {
++                return CompletableFuture.completedFuture(List.of());
+             }
+             Set<String> enabled = null;
+             if (c != null && c.isJsonArray()) {
+diff --git a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/WorkspaceAnalysis.java b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/WorkspaceAnalysis.java
+new file mode 100644
+--- /dev/null
++++ b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/WorkspaceAnalysis.java
+@@ -0,0 +1,402 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.netbeans.modules.java.lsp.server.protocol;
++
++import com.google.gson.Gson;
++import com.google.gson.JsonElement;
++import com.google.gson.JsonObject;
++import java.io.File;
++import java.io.IOException;
++import java.net.URI;
++import java.net.URL;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Path;
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.Comparator;
++import java.util.LinkedHashMap;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.stream.Collectors;
++import java.util.Set;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.function.Consumer;
++import org.netbeans.api.java.classpath.ClassPath;
++import org.netbeans.api.java.queries.SourceForBinaryQuery;
++import org.netbeans.api.project.Project;
++import org.netbeans.api.project.ProjectManager;
++import org.netbeans.api.project.ProjectUtils;
++import org.netbeans.api.project.ui.ProjectProblems;
++import org.netbeans.modules.java.lsp.server.WorkspaceProjectReload;
++import org.netbeans.modules.java.lsp.server.LspServerState;
++import org.netbeans.modules.java.lsp.server.Utils;
++import org.netbeans.modules.parsing.spi.indexing.IndexabilityQueryImplementation;
++import org.netbeans.spi.project.ProjectContainerProvider;
++import org.openide.filesystems.FileObject;
++import org.openide.filesystems.FileUtil;
++import org.openide.filesystems.URLMapper;
++import org.openide.util.Lookup;
++import org.openide.util.lookup.ServiceProvider;
++import javax.swing.event.ChangeListener;
++
++final class WorkspaceAnalysis {
++    static final String STATE_COMMAND = "nbls.analysis.state";
++    private static final Set<String> ADMIN_DIRS = Set.of(".git", ".hg", ".svn", ".gradle", "node_modules");
++    private static volatile WorkspaceAnalysis indexScope;
++
++    record Options(String id, boolean manual, boolean full, List<String> excluded) {}
++    record Candidate(String uri, String name, String type, boolean excluded, boolean opened, boolean binaryDependency) {}
++    record Status(String id, String phase, int discovered, int opened, int excluded, int roots, String currentProject, List<String> problems) {}
++    record Snapshot(Status status, List<Candidate> projects, long heapUsed, long heapCommitted, long heapMax) {}
++
++    private final Options options;
++    private final List<Path> exclusions;
++    private final Consumer<Status> report;
++    private final Map<Path, Candidate> projects = new LinkedHashMap<>();
++    private final Set<String> problems = new LinkedHashSet<>();
++    private String phase = "discovering";
++    private int roots;
++    private int opened;
++    private int excludedCount;
++    private String currentProject;
++
++    private WorkspaceAnalysis(Options options, Consumer<Status> report) {
++        this.options = options;
++        this.report = report;
++        exclusions = options.excluded() == null ? List.of() : options.excluded().stream()
++                .map(WorkspaceAnalysis::localPath).filter(Objects::nonNull).distinct().sorted().toList();
++    }
++
++    static WorkspaceAnalysis create(Object initializationOptions, Consumer<Status> report) {
++        Gson gson = new Gson();
++        JsonElement json = gson.toJsonTree(initializationOptions);
++        if (!(json instanceof JsonObject object) || !(object.get("workspaceAnalysis") instanceof JsonObject config)) {
++            return null;
++        }
++        Options options = gson.fromJson(config, Options.class);
++        if (options.id() == null || options.id().isBlank()) {
++            return null;
++        }
++        WorkspaceAnalysis analysis = new WorkspaceAnalysis(options, report);
++        indexScope = analysis;
++        analysis.update("discovering");
++        return analysis;
++    }
++
++    static WorkspaceAnalysis of(LspServerState server) {
++        return server instanceof Server.LanguageServerImpl impl ? impl.analysis() : null;
++    }
++
++    boolean allows(FileObject file) {
++        return !manual() && !excluded(file);
++    }
++
++    boolean allows(String uri) {
++        return !manual() && !excluded(uri);
++    }
++
++    synchronized boolean cancelled() {
++        return "cancelled".equals(phase);
++    }
++
++    boolean manual() {
++        return options.manual();
++    }
++
++    boolean excluded(FileObject file) {
++        return !exclusions.isEmpty() && file != null && excluded(localPath(file));
++    }
++
++    boolean excluded(String uri) {
++        return !exclusions.isEmpty() && excluded(localPath(uri));
++    }
++
++    private boolean excluded(Path path) {
++        return path != null && exclusions.stream().anyMatch(path::startsWith);
++    }
++
++    private static Path localPath(FileObject file) {
++        File diskFile = FileUtil.toFile(file);
++        return diskFile == null ? null : FileUtil.normalizeFile(diskFile).toPath();
++    }
++
++    private static Path localPath(String uri) {
++        if (uri == null) {
++            return null;
++        }
++        try {
++            URI location = URI.create(uri);
++            return "file".equalsIgnoreCase(location.getScheme()) ? FileUtil.normalizeFile(new File(location)).toPath() : null;
++        } catch (IllegalArgumentException ex) {
++            return null;
++        }
++    }
++
++    List<FileObject> discover(List<FileObject> workspace, AtomicBoolean cancel) throws IOException {
++        List<FileObject> found = new ArrayList<>();
++        Set<FileObject> visited = new LinkedHashSet<>();
++        ArrayDeque<FileObject> pending = new ArrayDeque<>(workspace);
++        while (!pending.isEmpty() && !cancel.get()) {
++            FileObject folder = pending.removeFirst();
++            if (!folder.isFolder() || !visited.add(folder)) {
++                continue;
++            }
++            boolean root = workspace.contains(folder);
++            boolean marked = hasBuildDescriptor(folder);
++            if (root || marked) {
++                ProjectManager.Result possible = ProjectManager.getDefault().isProject2(folder);
++                if (possible != null || marked) {
++                    remember(folder, possible == null ? "" : possible.getProjectType(), false);
++                    found.add(folder);
++                }
++            }
++            for (FileObject child : folder.getChildren()) {
++                if (child.isFolder() && !child.isSymbolicLink() && !ADMIN_DIRS.contains(child.getNameExt())) {
++                    String name = child.getNameExt();
++                    if ((!name.equals("target") && !name.equals("build")) || hasBuildDescriptor(child)) {
++                        pending.addLast(child);
++                    }
++                }
++            }
++        }
++        return found;
++    }
++
++    private static boolean hasBuildDescriptor(FileObject folder) {
++        return folder.getFileObject("pom.xml") != null || folder.getFileObject("settings.gradle") != null
++                || folder.getFileObject("settings.gradle.kts") != null || folder.getFileObject("build.gradle") != null
++                || folder.getFileObject("build.gradle.kts") != null || folder.getFileObject("nbproject/project.xml") != null;
++    }
++
++    synchronized void remember(FileObject folder, String type, boolean opened) {
++        Path path = localPath(folder);
++        if (path == null) {
++            return;
++        }
++        Candidate old = projects.get(path);
++        String projectType = type != null && !type.isBlank() ? type : old == null ? "" : old.type();
++        boolean excluded = excluded(path);
++        boolean wasOpened = old != null && old.opened();
++        if (old == null && excluded) {
++            excludedCount++;
++        }
++        if (opened && !wasOpened) {
++            this.opened++;
++        }
++        projects.put(path, new Candidate(Utils.toUri(folder), folder.getNameExt(), projectType,
++                excluded, opened || wasOpened, old != null && old.binaryDependency()));
++    }
++
++    Collection<? extends Project> children(Project parent) {
++        ProjectContainerProvider provider = parent.getLookup().lookup(ProjectContainerProvider.class);
++        if (provider != null) {
++            return provider.getContainedProjects(dir -> {
++                remember(dir, "", false);
++                return !excluded(dir);
++            }).getProjects();
++        }
++        Collection<? extends Project> projects = ProjectUtils.getContainedProjects(parent, false);
++        return projects == null ? List.of() : projects.stream().filter(p -> {
++            remember(p.getProjectDirectory(), "", false);
++            return !excluded(p.getProjectDirectory());
++        }).toList();
++    }
++
++    CompletableFuture<Void> reload(Project project) {
++        CompletableFuture<Void> prior = CompletableFuture.completedFuture(null);
++        if (options.full()) {
++            for (WorkspaceProjectReload handler : Lookup.getDefault().lookupAll(WorkspaceProjectReload.class)) {
++                prior = prior.thenCompose(v -> handler.reload(project)).exceptionally(error -> {
++                    problem(project.getProjectDirectory().getNameExt() + ": " + reason(error));
++                    return null;
++                });
++            }
++        }
++        return prior;
++    }
++
++    synchronized void preparing(Project project) {
++        if ("importing".equals(phase)) {
++            currentProject = project.getProjectDirectory().getNameExt();
++            report.accept(status());
++        }
++    }
++
++    void inspectModels(Project[] opened) {
++        Set<FileObject> sourceRoots = new LinkedHashSet<>();
++        for (Project project : opened) {
++            String name = project.getProjectDirectory().getNameExt();
++            if (ProjectProblems.isBroken(project)) {
++                problem(name + ": project model or dependencies need attention");
++            }
++            List<FileObject> rootsOfProject = new ArrayList<>();
++            for (var group : ProjectUtils.getSources(project).getSourceGroups("java")) {
++                if (!excluded(group.getRootFolder())) {
++                    rootsOfProject.add(group.getRootFolder());
++                }
++            }
++            sourceRoots.addAll(rootsOfProject);
++            if (!exclusions.isEmpty()) {
++                inspectDependencies(project, rootsOfProject);
++            }
++        }
++        synchronized (this) {
++            projects.values().stream().filter(p -> !p.excluded() && !p.opened()).forEach(p ->
++                    problem(p.name() + ": discovered project could not be imported"));
++            currentProject = null;
++            roots = sourceRoots.size();
++        }
++        update("indexing");
++    }
++
++    private void inspectDependencies(Project project, List<FileObject> sourceRoots) {
++        Set<URL> checked = new LinkedHashSet<>();
++        Set<Path> binaryDependencies = new LinkedHashSet<>();
++        Set<Path> required = new LinkedHashSet<>();
++        for (FileObject root : sourceRoots) {
++            ClassPath cp = ClassPath.getClassPath(root, ClassPath.COMPILE);
++            if (cp != null) {
++                for (ClassPath.Entry entry : cp.entries()) {
++                    if (checked.add(entry.getURL())) {
++                        inspectBinary(entry.getURL(), required, binaryDependencies);
++                    }
++                }
++            }
++        }
++        Set<Project> dependencies = ProjectUtils.getDependencyProjects(project, false);
++        if (dependencies != null) {
++            for (Project dependency : dependencies) {
++                Path rule = matchingExclusion(localPath(dependency.getProjectDirectory()));
++                if (rule != null) {
++                    required.add(rule);
++                }
++            }
++        }
++        required.removeAll(binaryDependencies);
++        for (Path dependency : required) {
++            problem(project.getProjectDirectory().getNameExt()
++                    + ": verify build output for excluded dependency " + dependency.getFileName());
++        }
++        synchronized (this) {
++            for (Path binary : binaryDependencies) {
++                Candidate candidate = projects.get(binary);
++                if (candidate != null) {
++                    projects.put(binary, new Candidate(candidate.uri(), candidate.name(), candidate.type(), true, false, true));
++                }
++            }
++        }
++    }
++
++    private Path matchingExclusion(Path location) {
++        return location == null ? null : exclusions.stream().filter(location::startsWith)
++                .max(Comparator.comparingInt(Path::getNameCount)).orElse(null);
++    }
++
++    private void inspectBinary(URL binary, Set<Path> required, Set<Path> available) {
++        URL archive = FileUtil.getArchiveFile(binary);
++        URL location = archive == null ? binary : archive;
++        Path local = matchingExclusion(localPath(location.toExternalForm()));
++        Set<Path> matches = new LinkedHashSet<>();
++        if (local != null) {
++            matches.add(local);
++        }
++        for (FileObject source : SourceForBinaryQuery.findSourceRoots2(binary).getRoots()) {
++            Path rule = matchingExclusion(localPath(source));
++            if (rule != null) {
++                matches.add(rule);
++            }
++        }
++        required.addAll(matches);
++        if (!matches.isEmpty() && !(options.full() && local != null)) {
++            FileObject output = URLMapper.findFileObject(location);
++            if (output != null && (!output.isFolder() || output.getChildren().length > 0)) {
++                available.addAll(matches);
++            }
++        }
++    }
++
++    synchronized void problem(String text) {
++        problems.add(text);
++    }
++
++    static String reason(Throwable error) {
++        while (error.getCause() != null) {
++            error = error.getCause();
++        }
++        return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
++    }
++
++    synchronized void finish() {
++        update(problems.isEmpty() ? "ready" : "partial");
++    }
++
++    synchronized void update(String next) {
++        phase = next;
++        report.accept(status());
++    }
++
++    private Status status() {
++        return new Status(options.id(), phase, projects.size(), opened, excludedCount, roots, currentProject, List.copyOf(problems));
++    }
++
++    synchronized Snapshot snapshot(boolean includeProjects) {
++        Runtime runtime = Runtime.getRuntime();
++        long committed = runtime.totalMemory();
++        return new Snapshot(status(), includeProjects ? List.copyOf(projects.values()) : List.of(), committed - runtime.freeMemory(), committed, runtime.maxMemory());
++    }
++
++    @ServiceProvider(service = IndexabilityQueryImplementation.class)
++    public static final class ScopeIndexability implements IndexabilityQueryImplementation {
++        @Override public String getName() { return "workspace-analysis"; }
++        @Override public int getVersion() { return 1; }
++        @Override public String getStateIdentifier() {
++            WorkspaceAnalysis scope = indexScope;
++            if (scope == null || scope.exclusions.isEmpty()) {
++                return "all";
++            }
++            String paths = scope.exclusions.stream().map(Path::toString).collect(Collectors.joining("\n"));
++            return UUID.nameUUIDFromBytes(paths.getBytes(StandardCharsets.UTF_8)).toString();
++        }
++        @Override public boolean preventIndexing(IndexabilityQueryContext context) {
++            WorkspaceAnalysis scope = indexScope;
++            if (scope == null || scope.exclusions.isEmpty()) {
++                return false;
++            }
++            URL url = context.getIndexable();
++            if (url == null) {
++                url = context.getRoot();
++            }
++            if (url == null || !"file".equals(url.getProtocol())) {
++                return false;
++            }
++            try {
++                return scope.excluded(Path.of(URI.create(url.toExternalForm())).normalize());
++            } catch (IllegalArgumentException ex) {
++                return false;
++            }
++        }
++        @Override public void addChangeListener(ChangeListener listener) {}
++        @Override public void removeChangeListener(ChangeListener listener) {}
++    }
++}
+diff --git a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/WorkspaceServiceImpl.java b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/WorkspaceServiceImpl.java
+--- a/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/WorkspaceServiceImpl.java
++++ b/java/java.lsp.server/src/org/netbeans/modules/java/lsp/server/protocol/WorkspaceServiceImpl.java
+@@ -399,7 +399,10 @@
+                     return CompletableFuture.completedFuture(Collections.emptyList());
+                 }
+                 long t = System.currentTimeMillis();
+-                return server.asyncOpenFileOwner(file).thenCompose(this::getTestRoots).thenCompose(testRoots -> {
++                CompletableFuture<Set<FileObject>> roots = WorkspaceAnalysis.of(server) == null
++                        ? server.asyncOpenFileOwner(file).thenCompose(this::getTestRoots)
++                        : server.openedProjects().thenApply(projects -> getOpenedTestRoots(file, projects));
++                return roots.thenCompose(testRoots -> {
+                     LOG.log(Level.INFO, "Project {2}: {0} test roots opened in {1}ms", new Object[] { testRoots.size(), (System.currentTimeMillis() - t), file});
+                     BiFunction<FileObject, Collection<TestMethodController.TestMethod>, Collection<TestSuiteInfo>> f = (fo, methods) -> {
+                         String url = Utils.toUri(fo);
+@@ -792,6 +795,12 @@
+                     }
+                     return (CompletableFuture<Object>)(CompletableFuture)((TextDocumentServiceImpl)server.getTextDocumentService()).computeDiagnostics(source, s);
+             }
++            case WorkspaceAnalysis.STATE_COMMAND: {
++                WorkspaceAnalysis analysis = WorkspaceAnalysis.of(server);
++                boolean includeProjects = params.getArguments() != null && !params.getArguments().isEmpty()
++                        && params.getArguments().get(0) instanceof JsonPrimitive arg && arg.getAsBoolean();
++                return CompletableFuture.completedFuture(analysis == null ? null : analysis.snapshot(includeProjects));
++            }
+             case Server.NBLS_GET_SERVER_DIRECTORIES: {
+                 JsonObject o = new JsonObject();
+                 o.addProperty("userdir", Places.getUserDirectory().toString());
+@@ -1050,6 +1059,27 @@
+             }
+             return testRoots;
+         });
++    }
++
++    private Set<FileObject> getOpenedTestRoots(FileObject folder, Project[] projects) {
++        Set<FileObject> roots = new LinkedHashSet<>();
++        WorkspaceAnalysis analysis = WorkspaceAnalysis.of(server);
++        if (analysis != null && !analysis.allows(folder)) {
++            return roots;
++        }
++        for (Project project : projects) {
++            FileObject dir = project.getProjectDirectory();
++            if (dir.equals(folder) || FileUtil.isParentOf(folder, dir) || FileUtil.isParentOf(dir, folder)) {
++                for (String type : SOURCE_TYPES) {
++                    for (SourceGroup group : ProjectUtils.getSources(project).getSourceGroups(type)) {
++                        if ((analysis == null || analysis.allows(group.getRootFolder())) && isTestGroup(group)) {
++                            roots.add(group.getRootFolder());
++                        }
++                    }
++                }
++            }
++        }
++        return roots;
+     }
+ 
+     private boolean isTestGroup(SourceGroup sg) {
+@@ -1544,6 +1574,9 @@
+         this.clientWorkspaceFolders = newWorkspaceFolders;
+         
+         if (!refreshProjectFolders.isEmpty()) {
++            if (WorkspaceAnalysis.of(server) != null) {
++                return;
++            }
+             server.asyncOpenSelectedProjects(refreshProjectFolders, true).thenAccept((projects) -> {
+                 // report initialization of a project / projects
+                 String msg;
+diff --git a/java/maven/src/org/netbeans/modules/maven/ProjectContainerProviderImpl.java b/java/maven/src/org/netbeans/modules/maven/ProjectContainerProviderImpl.java
+--- a/java/maven/src/org/netbeans/modules/maven/ProjectContainerProviderImpl.java
++++ b/java/maven/src/org/netbeans/modules/maven/ProjectContainerProviderImpl.java
+@@ -27,6 +27,7 @@
+ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Set;
++import java.util.function.Predicate;
+ import javax.swing.event.ChangeListener;
+ import org.netbeans.modules.maven.api.NbMavenProject;
+ import org.netbeans.api.project.Project;
+@@ -66,10 +67,15 @@
+ 
+    @Override
+     public Result getContainedProjects() {
++        return getContainedProjects(dir -> true);
++    }
++
++    @Override
++    public Result getContainedProjects(Predicate<FileObject> accept) {
+         Set<Project> projects = new HashSet<Project>();
+         File basedir = FileUtil.toFile(project.getProjectDirectory());
+         try {
+-            addProjectModules(basedir, projects, project.getLookup().lookup(NbMavenProject.class).getMavenProject().getModules());
++            addProjectModules(basedir, projects, project.getLookup().lookup(NbMavenProject.class).getMavenProject().getModules(), accept);
+         } catch (InterruptedException x) {
+             // can be interrupted in the open project dialog..
+             return new Result(Collections.<Project>emptySet(), false);
+@@ -89,7 +95,7 @@
+         return false;
+     }
+ 
+-    private void addProjectModules(File basedir, Set<Project> resultset, List<String> modules) throws InterruptedException {
++    private void addProjectModules(File basedir, Set<Project> resultset, List<String> modules, Predicate<FileObject> accept) throws InterruptedException {
+         if (modules == null) {
+             return;
+         }
+@@ -107,6 +113,9 @@
+                  && projectFile.exists()) {
+                 FileObject projectDir = FileUtil.toFileObject(projectFile);
+                 if (projectDir != null && projectDir.isFolder() && !isProcessed(resultset, projectDir)) {
++                    if (!accept.test(projectDir)) {
++                        continue;
++                    }
+                     Project proj = processOneSubproject(projectDir);
+                     NbMavenProjectImpl mv = proj != null ? proj.getLookup().lookup(NbMavenProjectImpl.class) : null;
+                     if (mv != null) {

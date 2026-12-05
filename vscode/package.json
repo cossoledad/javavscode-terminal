@@ -4,7 +4,7 @@
 	"description": "Java Platform Extension for Visual Studio Code",
 	"author": "Oracle",
 	"license": "Apache 2.0",
-	"version": "0.1.2",
+	"version": "0.2.0",
 	"preview": false,
 	"repository": {
 		"type": "git",
@@ -375,6 +375,30 @@
 				}
 			},
 			{
+				"title": "Java Analysis",
+				"properties": {
+					"jdk.analysis.startup": {
+						"type": "string",
+						"scope": "window",
+						"enum": [
+							"automatic",
+							"manual"
+						],
+						"default": "automatic",
+						"description": "Automatically analyze discovered projects or wait for your selection."
+					},
+					"jdk.analysis.excludedProjects": {
+						"type": "array",
+						"scope": "resource",
+						"default": [],
+						"items": {
+							"type": "string"
+						},
+						"description": "Workspace-folder-relative project directories to exclude from Java analysis, including their contents. Use . to exclude the workspace folder."
+					}
+				}
+			},
+			{
 				"id": "advanced",
 				"title": "%jdk.configuration.title.advanced%",
 				"properties": {
@@ -573,6 +597,26 @@
 			}
 		],
 		"commands": [
+			{
+				"command": "jdk.analysis.manage",
+				"title": "Manage Analysis Projects",
+				"category": "Java"
+			},
+			{
+				"command": "jdk.analysis.reanalyze",
+				"title": "Reanalyze Java Workspace",
+				"category": "Java"
+			},
+			{
+				"command": "jdk.analysis.cancel",
+				"title": "Cancel Analysis",
+				"category": "Java"
+			},
+			{
+				"command": "jdk.analysis.showStatus",
+				"title": "Show Analysis Status",
+				"category": "Java"
+			},
 			{
 				"command": "jdk.monitor.restart",
 				"title": "Java: Restart Language Server",

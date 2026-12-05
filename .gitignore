@@ -1,6 +1,10 @@
 build/
 .DS_STORE
 .vscode/
+!/.vscode/
+/.vscode/*
+!/.vscode/launch.json
+!/.vscode/tasks.json
 .idea/
 *.iml
 /nbcode/l10n/locale_ja/release/

@@ -13,10 +13,11 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 */
+import { workspaceAnalysis } from '../analysis/workspaceAnalysis';
 import { LanguageClient, LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node';
 import { CloseAction, CloseHandlerResult, ConfigurationParams, ConfigurationRequest, DidChangeConfigurationSignature, DocumentSelector, ErrorAction, ErrorHandlerResult, LSPAny, Message, RevealOutputChannelOn } from "vscode-languageclient";
 import { createTreeViewService, TreeViewService } from "../views/projects";
-import { CancellationToken, OutputChannel, workspace } from "vscode";
+import { CancellationToken, Disposable, OutputChannel } from "vscode";
 import { extConstants } from "../constants";
 import { ConfigurationValueResolver } from '../configurations/configurationValueResolver/configurationValueResolver';
 import { userConfigsListenedByServer } from '../configurations/configuration';
@@ -27,14 +28,18 @@ import { Telemetry } from '../telemetry/telemetry';
 import { ResolveConfigType } from '../configurations/configurationValueResolver/types';
 import { extractSettingsInformation } from '../configurations/configurationValueResolver/utils';
 
+
 export class NbLanguageClient extends LanguageClient {
     private _treeViewService: TreeViewService;
+    private readonly viewSubscriptions: Disposable[] = [];
+    private stopping = false;
     constructor(id: string, name: string, s: ServerOptions, log: OutputChannel, c: LanguageClientOptions) {
         super(id, name, s, c);
         this._treeViewService = createTreeViewService(log, this);
     }
 
-    static build = (serverOptions: ServerOptions, logger: ExtensionLogger): NbLanguageClient => {
+    static build = (serverOptions: ServerOptions, logger: ExtensionLogger,
+        analysis?: Awaited<ReturnType<typeof workspaceAnalysis.prepareLaunch>>['options']): NbLanguageClient => {
         let client: NbLanguageClient | undefined;
         let documentSelectors: DocumentSelector = [
             { language: extConstants.LANGUAGE_ID },
@@ -50,15 +55,13 @@ export class NbLanguageClient extends LanguageClient {
             // Register the server for java documents
             documentSelector: documentSelectors,
             synchronize: {
-                configurationSection: userConfigsListenedByServer,
-                fileEvents: [
-                    workspace.createFileSystemWatcher('**/*.java')
-                ]
+                configurationSection: userConfigsListenedByServer
             },
             outputChannel: logger.getOutputChannel(),
             revealOutputChannelOn: RevealOutputChannelOn.Never,
             progressOnInitialization: true,
             initializationOptions: {
+                workspaceAnalysis: analysis,
                 'nbcodeCapabilities': {
                     'statusBarMessageSupport': true,
                     'testResultsSupport': true,
@@ -73,6 +76,21 @@ export class NbLanguageClient extends LanguageClient {
                 }
             },
             middleware: {
+                provideCompletionItem: (doc, position, context, token, next) =>
+                    !analysis || workspaceAnalysis.acceptsDiagnostics(analysis.id, doc.uri) ? next(doc, position, context, token) : null,
+                provideDefinition: (doc, position, token, next) =>
+                    !analysis || workspaceAnalysis.acceptsDiagnostics(analysis.id, doc.uri) ? next(doc, position, token) : null,
+                provideReferences: (doc, position, context, token, next) =>
+                    !analysis || workspaceAnalysis.acceptsDiagnostics(analysis.id, doc.uri) ? next(doc, position, context, token) : null,
+                provideInlayHints: (doc, range, token, next) =>
+                    !analysis || workspaceAnalysis.acceptsDiagnostics(analysis.id, doc.uri) ? next(doc, range, token) : [],
+                provideWorkspaceSymbols: (query, token, next) =>
+                    !analysis || workspaceAnalysis.acceptsRequests ? next(query, token) : [],
+                handleDiagnostics: (uri, diagnostics, next) => {
+                    if (!analysis || workspaceAnalysis.acceptsDiagnostics(analysis.id, uri)) {
+                        next(uri, diagnostics);
+                    }
+                },
                 workspace: {
                     configuration: async (params: ConfigurationParams, token: CancellationToken, next: ConfigurationRequest.HandlerSignature) => {
                         const rawValues = await next(params, token) as LSPAny[];
@@ -129,7 +147,17 @@ export class NbLanguageClient extends LanguageClient {
         return this._treeViewService;
     }
 
+    addViewSubscriptions(...subscriptions: Disposable[]): void {
+        if (this.stopping) {
+            subscriptions.forEach(subscription => subscription.dispose());
+        } else {
+            this.viewSubscriptions.push(...subscriptions);
+        }
+    }
+
     stop(): Promise<void> {
+        this.stopping = true;
+        this.viewSubscriptions.splice(0).forEach(subscription => subscription.dispose());
         const r: Promise<void> = super.stop();
         this._treeViewService.dispose();
         return r;

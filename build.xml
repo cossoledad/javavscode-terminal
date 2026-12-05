@@ -70,6 +70,7 @@
             patches/java-notebooks.diff
             patches/formatOptions.diff
             patches/update-netbeans-dependencies-oct26.diff
+            patches/workspace-analysis.diff
         </string>
         <filterchain>
             <tokenfilter delimoutput=" ">

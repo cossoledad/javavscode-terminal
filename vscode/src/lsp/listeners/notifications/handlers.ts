@@ -13,6 +13,7 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 */
+import { workspaceAnalysis } from '../../../analysis/workspaceAnalysis';
 import { LogMessageNotification, MessageType, TelemetryEventNotification } from "vscode-languageclient";
 import { notificationOrRequestListenerType } from "../../types";
 import { asRanges, NotebookCellExecutionResult, ShowStatusMessageParams, StatusMessageRequest, TestProgressNotification, TextEditorDecorationDisposeNotification, TextEditorDecorationSetNotification } from "../../protocol";
@@ -77,7 +78,11 @@ const logMessageHandler = (param: any) => {
     LOGGER.log(param.message);
 }
 
+
 const testProgressHandler = (param: any) => {
+    if (['stale', 'waiting', 'cancelled', 'failed'].includes(workspaceAnalysis.phase ?? '')) {
+        return;
+    }
     const testAdapter = globalState.getTestAdapter();
     if (testAdapter) {
         testAdapter.testProgress(param.suite);

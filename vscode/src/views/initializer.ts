@@ -24,11 +24,16 @@ import { initializeRunConfiguration } from "../utils";
 import { NbTestAdapter } from "./TestViewController";
 import { globalState } from "../globalState";
 
-export async function createViews() {
-    const context = globalState.getExtensionContextInfo().getExtensionContext();
-    createRunConfigurationView(context);
-    const client = await globalState.getClientPromise().client;
-    createProjectView(client);
+let runConfigurationRegistered = false;
+
+export function createViews(client: NbLanguageClient) {
+    if (!runConfigurationRegistered) {
+        runConfigurationRegistered = true;
+        createRunConfigurationView(globalState.getExtensionContextInfo().getExtensionContext());
+    }
+    void createProjectView(client).catch(error => {
+        if (!globalState.isDeactivated()) { console.error(error); }
+    });
     globalState.setTestAdapter(new NbTestAdapter());
 }
 
@@ -60,12 +65,12 @@ async function createProjectView(client: NbLanguageClient) {
         }
         tv.reveal(vis, { select: true, focus: false, expand: false });
     }
-    globalState.getExtensionContextInfo().pushSubscription(window.onDidChangeActiveTextEditor(ed => {
+    client.addViewSubscriptions(window.onDidChangeActiveTextEditor(ed => {
         if (getConfigurationValue(configKeys.revealInActivteProj)) {
             revealActiveEditor(ed);
         }
     }));
-    globalState.getExtensionContextInfo().pushSubscription(commands.registerCommand(extCommands.selectEditorProjs, () => revealActiveEditor()));
+    client.addViewSubscriptions(commands.registerCommand(extCommands.selectEditorProjs, () => revealActiveEditor()));
 
     // attempt to reveal NOW:
     if (getConfigurationValue(configKeys.revealInActivteProj)) {

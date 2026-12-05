@@ -27,8 +27,11 @@ import * as os from 'os';
 import { globalState } from "../globalState";
 import { userDefinedLaunchOptionsType } from "./types";
 
-export const launchNbcode = (intialConfigs: userDefinedLaunchOptionsType): void => {
+export const launchNbcode = (intialConfigs: userDefinedLaunchOptionsType, cache?: string): void => {
     const ideLaunchOptions = prepareNbcodeLaunchOptions(intialConfigs);
+    if (cache) {
+        ideLaunchOptions.push('--cachedir', cache);
+    }
     const userdir = intialConfigs[configKeys.userdir].value;
     const specifiedJDK = intialConfigs[configKeys.jdkHome].value;
     const extensionPath = globalState.getExtensionContextInfo().getExtensionStorageUri().fsPath;
