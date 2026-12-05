@@ -1,15 +1,17 @@
 import * as vscode from 'vscode';
 import { strict as assert } from 'assert';
-import { globalState } from '../globalState';
 import { extConstants } from '../constants';
-import { workspaceAnalysis } from '../analysis/workspaceAnalysis';
 import { execFileSync } from 'child_process';
 import { createServer } from 'node:net';
+
+let workspaceAnalysis: typeof import('../analysis/workspaceAnalysis')['workspaceAnalysis'];
 
 export async function run(): Promise<void> {
     const extension = vscode.extensions.getExtension(extConstants.ORACLE_VSCODE_EXTENSION_ID);
     assert.ok(extension, 'Development extension is available');
     await extension.activate();
+    const { globalState } = await import('../globalState');
+    ({ workspaceAnalysis } = await import('../analysis/workspaceAnalysis'));
     let timer: NodeJS.Timeout | undefined;
     try {
         await Promise.race([globalState.getClientPromise().client, new Promise<never>((_, reject) => {
